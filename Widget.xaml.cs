@@ -51,7 +51,7 @@ public partial class Widget : Window
                 topmost.Checked = Topmost = preferences.AlwaysOnTop;
         };
         menu.Items.Add(topmost);
-        var automaticDisplay = new Forms.ToolStripMenuItem("30분마다 자동 표시")
+        var automaticDisplay = new Forms.ToolStripMenuItem("30분마다 10초 표시")
         {
             Checked = preferences.AutomaticDisplay
         };
@@ -61,7 +61,7 @@ public partial class Widget : Window
                 return;
 
             automaticDisplay.Checked = preferences.AutomaticDisplay;
-            nextDisplayAt = Environment.TickCount64 + DisplayIntervalMs;
+            ApplyDisplayMode(Environment.TickCount64);
         };
         menu.Items.Add(automaticDisplay);
         menu.Items.Add(visibility);
@@ -76,7 +76,8 @@ public partial class Widget : Window
         tray.DoubleClick += (_, _) => ToggleVisibility();
         IsVisibleChanged += (_, _) =>
         {
-            visibility.Text = IsVisible ? "위젯 숨기기" : "지금 10초 표시";
+            visibility.Text = IsVisible ? "위젯 숨기기"
+                : preferences.AutomaticDisplay ? "지금 10초 표시" : "위젯 표시";
         };
 
         ChangePhoto();
@@ -96,13 +97,13 @@ public partial class Widget : Window
 
     private void UpdateDisplay(long now)
     {
-        if (IsVisible && now >= hideAt)
+        if (preferences.AutomaticDisplay && IsVisible && now >= hideAt)
             Hide();
 
         if (preferences.AutomaticDisplay && now >= nextDisplayAt)
         {
             nextDisplayAt = now + DisplayIntervalMs;
-            ShowTemporarily(now);
+            ShowWidget(now);
         }
         else if (IsVisible)
         {
@@ -110,7 +111,20 @@ public partial class Widget : Window
         }
     }
 
-    private void ShowTemporarily(long now)
+    private void ApplyDisplayMode(long now)
+    {
+        if (preferences.AutomaticDisplay)
+        {
+            nextDisplayAt = now + DisplayIntervalMs;
+            hideAt = now + DisplayDurationMs;
+        }
+        else if (!IsVisible)
+        {
+            ShowWidget(now);
+        }
+    }
+
+    private void ShowWidget(long now)
     {
         RefreshPhoto(PhotoFolder, keepBuiltIn: true);
         hideAt = now + DisplayDurationMs;
@@ -293,7 +307,7 @@ public partial class Widget : Window
         if (IsVisible)
             Hide();
         else
-            ShowTemporarily(Environment.TickCount64);
+            ShowWidget(Environment.TickCount64);
     }
 
     private void EditSchedule()
