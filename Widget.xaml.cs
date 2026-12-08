@@ -18,11 +18,15 @@ public partial class Widget : Window
 {
     private const long DisplayIntervalMs = 30 * 60 * 1000;
     private const long DisplayDurationMs = 10 * 1000;
+    private const int CornerSize = 48;
+    private const int RightMargin = 12;
+    private const int BottomMargin = 8;
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Karina", "settings.json");
     private static readonly string PhotoFolder = ResolvePhotoFolder();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly Forms.NotifyIcon tray;
     private readonly string[] photos = typeof(Widget).Assembly.GetManifestResourceNames()
         .Where(name => name.StartsWith("Karina.Assets.", StringComparison.Ordinal) &&
@@ -33,6 +37,8 @@ public partial class Widget : Window
     private string? customPhotoPath;
     private long nextDisplayAt;
     private long hideAt;
+    private bool cursorWasInCorner;
+    private bool shownByHover;
 
     public Widget()
     {
@@ -87,8 +93,11 @@ public partial class Widget : Window
         hideAt = startedAt + DisplayDurationMs;
         timer.Tick += (_, _) => UpdateDisplay(Environment.TickCount64);
         timer.Start();
+        hoverTimer.Tick += (_, _) => CheckCursor();
+        hoverTimer.Start();
         Closed += (_, _) =>
         {
+            hoverTimer.Stop();
             timer.Stop();
             tray.Dispose();
             menu.Dispose();
@@ -97,7 +106,7 @@ public partial class Widget : Window
 
     private void UpdateDisplay(long now)
     {
-        if (preferences.AutomaticDisplay && IsVisible && now >= hideAt)
+        if (preferences.AutomaticDisplay && IsVisible && !shownByHover && now >= hideAt)
             Hide();
 
         if (preferences.AutomaticDisplay && now >= nextDisplayAt)
@@ -113,6 +122,7 @@ public partial class Widget : Window
 
     private void ApplyDisplayMode(long now)
     {
+        shownByHover = false;
         if (preferences.AutomaticDisplay)
         {
             nextDisplayAt = now + DisplayIntervalMs;
@@ -126,6 +136,7 @@ public partial class Widget : Window
 
     private void ShowWidget(long now)
     {
+        shownByHover = false;
         RefreshPhoto(PhotoFolder, keepBuiltIn: true);
         hideAt = now + DisplayDurationMs;
         Refresh();
@@ -139,8 +150,44 @@ public partial class Widget : Window
             Message.Text = message;
 
         var area = SystemParameters.WorkArea;
-        Left = area.Right - Width - 12;
-        Top = area.Bottom - Height - 8;
+        Left = area.Right - Width - RightMargin;
+        Top = area.Bottom - Height - BottomMargin;
+    }
+
+    private void CheckCursor()
+    {
+        var screen = Forms.Screen.PrimaryScreen;
+        if (screen is null)
+            return;
+
+        var pointer = Forms.Cursor.Position;
+        var area = screen.WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var onPrimaryScreen = screen.Bounds.Contains(pointer);
+        var inCorner = onPrimaryScreen &&
+            pointer.X >= area.Right - CornerSize * dpi.DpiScaleX &&
+            pointer.Y >= area.Bottom - CornerSize * dpi.DpiScaleY;
+        var nearWidget = onPrimaryScreen &&
+            pointer.X >= area.Right - (Width + RightMargin) * dpi.DpiScaleX &&
+            pointer.Y >= area.Bottom - (Height + BottomMargin) * dpi.DpiScaleY;
+        UpdateHover(inCorner, nearWidget);
+    }
+
+    private void UpdateHover(bool inCorner, bool nearWidget)
+    {
+        var enteredCorner = inCorner && !cursorWasInCorner;
+        cursorWasInCorner = inCorner;
+
+        if (shownByHover && !nearWidget)
+        {
+            shownByHover = false;
+            Hide();
+        }
+        else if (!IsVisible && enteredCorner)
+        {
+            ShowWidget(Environment.TickCount64);
+            shownByHover = true;
+        }
     }
 
     private void ChangePhoto() => RefreshPhoto(PhotoFolder, keepBuiltIn: false);
@@ -305,7 +352,10 @@ public partial class Widget : Window
     private void ToggleVisibility()
     {
         if (IsVisible)
+        {
+            shownByHover = false;
             Hide();
+        }
         else
             ShowWidget(Environment.TickCount64);
     }
