@@ -71,6 +71,8 @@ public partial class Widget : Window
         };
         menu.Items.Add(automaticDisplay);
         menu.Items.Add(visibility);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("사용 설명서", null, (_, _) => new HelpWindow().ShowDialog());
         menu.Items.Add("종료", null, (_, _) => Close());
         tray = new Forms.NotifyIcon
         {
